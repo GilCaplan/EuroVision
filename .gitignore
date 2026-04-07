@@ -1,0 +1,23 @@
+# Claude Code settings
+.claude/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+
+# Large binary / generated files
+*.pth
+*.zip
+*.pkl
+*.h5
+
+# Logs
+train_log*.txt
+
+# Virtual env
+mpv-assignments/
+
+# Data directories (large)
+**/data/

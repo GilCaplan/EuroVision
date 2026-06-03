@@ -1,9 +1,16 @@
-
 *~
 *.pyc
 *.zip
 __pycache__
 .venv
+.venv/
+venv/
+env/
+
+# Editor / tooling #
+####################
+.claude/
+.vscode/
 
 # Compiled source #
 ###################
@@ -28,13 +35,34 @@ ehthumbs.db
 Thumbs.db
 
 ###PyCharm###
-
-# PyCharm
-# http://www.jetbrains.com/pycharm/webhelp/project.html
 .iml
 .idea
 
 ###IPythonNotebook###
-
-# Temporary data
 .ipynb_checkpoints/
+
+# === Heavy ML / CV artifacts (do NOT commit) ===
+# Datasets (downloadable, large)
+assignment_6_7_cnn_template/imagenette2-160/
+**/imagenette2-160/
+mpv-assignments/
+sfm_lab/
+
+# Tracking image sequences and large data dumps
+assignment_8_9_tracking_template/data/
+**/test_set/
+**/to_colorize/
+
+# TensorBoard logs
+runs/
+**/runs/
+events.out.tfevents.*
+
+# Model checkpoints (regenerable; small useful ones can be force-added)
+*.pth
+*.pt
+*.ckpt
+*.onnx
+
+# Bulk notebook-export image folders
+**/*_files/

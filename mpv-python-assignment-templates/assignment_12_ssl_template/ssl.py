@@ -14,21 +14,19 @@ class MultiViewDataset(data.Dataset):
     def __init__(self, dataset):
         self.dataset = dataset
 
-        # define the random augmentations for training - your code
         self.transform = transforms.Compose([
             transforms.RandomResizedCrop(224),
             transforms.RandomHorizontalFlip(),
-            transforms.ColorJitter(brightness=0.8, contrast=0.8, saturation=0.8, hue=0.2),
+            transforms.RandomApply([transforms.ColorJitter(brightness=0.8, contrast=0.8, saturation=0.8, hue=0.2)], p=0.8),
             transforms.RandomGrayscale(p=0.2),
+            transforms.RandomApply([transforms.GaussianBlur(kernel_size=23)], p=0.5),
             transforms.ToTensor(),
             transforms.Normalize(mean=MEAN, std=STD),
         ])
 
     def __getitem__(self, index):
-        img, _ = self.dataset[index] # Get image, ignore original label
-        img = img.convert('RGB') # Assume conversion needed if not RGB
-
-        # transforms the image into two augmented views - your code
+        img, _ = self.dataset[index]
+        img = img.convert('RGB') 
         view1 = self.transform(img)
         view2 = self.transform(img)
 
@@ -102,7 +100,7 @@ def test(model, train_loader_knn, test_loader_knn, knn=1):
     test_features = nn.functional.normalize(test_features, dim=1)
     sim = test_features @ train_features.t()   # (N_test, N_train)
     _, top_k_inds = sim.topk(knn, dim=1)       # (N_test, knn)
-    top_k_labels = train_labels[top_k_inds]    # (N_test, knn)
+    top_k_labels = train_labels[top_k_inds.cpu()]    # (N_test, knn)
     predicted = top_k_labels.mode(dim=1)[0]
     accuracy = (predicted == test_labels).float().mean().item()
 
@@ -151,8 +149,6 @@ def train(model, train_loader, optimizer, scheduler, temperature):
     Returns:
         avg_loss: average loss scalar for the epoch
     """
-
-    # training loop - your code
     model.train()
     total_loss = 0
     count = 0
@@ -180,19 +176,19 @@ def main():
         transforms.Normalize(mean=MEAN, std=STD),
     ])
 
-    ## --- Hyperparameters ---
+    ## Hyperparameters 
     lr = 0.3
-    epochs = 20
+    epochs = 22
     temperature = 0.1
 
-    ## --- Load Data ---
+    ## Load Data 
     imagenette_train = torchvision.datasets.Imagenette(root='./data', download=False)
     trainset = MultiViewDataset(imagenette_train)
 
     cifar_train = torchvision.datasets.CIFAR10(root='./data', train=True, download=True, transform=transform_test)
     cifar_test = torchvision.datasets.CIFAR10(root='./data', train=False, download=True, transform=transform_test)
 
-    ## --- Setup ---
+    ## Setup 
     torch.manual_seed(0); np.random.seed(0); random.seed(0)
     trainloader = torch.utils.data.DataLoader(trainset, batch_size=batch_size // 2, shuffle=True, num_workers=4, pin_memory=True, drop_last=True)
     knn_train_loader = torch.utils.data.DataLoader(cifar_train, batch_size=batch_size, shuffle=False, num_workers=4, pin_memory=True)
@@ -201,14 +197,14 @@ def main():
     backbone = torchvision.models.mobilenet_v2()
     model = SimCLR(backbone).to(device)
 
-    initial_knn_acc = test(model.backbone, knn_train_loader, knn_test_loader)
+    initial_knn_acc = test(model.encoder, knn_train_loader, knn_test_loader)
     print(f'Before training, CIFAR-10 1-NN accuracy: {initial_knn_acc:.4f}', flush=True)
     best_knn_acc = initial_knn_acc
 
     optimizer = optim.AdamW(list(model.parameters()), lr=lr, weight_decay=1e-6)
     scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs * len(trainloader))
 
-    ## --- Training Loop ---
+    ## Training Loop 
     for epoch in range(1, epochs + 1):
         print(f'Epoch {epoch}', flush=True)
         loss = train(model, trainloader, optimizer, scheduler, temperature)
@@ -218,7 +214,6 @@ def main():
             knn_acc = test(model.encoder, knn_train_loader, knn_test_loader)
             print(f'Epoch {epoch}, CIFAR-10 1-NN accuracy: {knn_acc:.4f}', flush=True)
 
-            # If the validation accuracy is higher, save the best performing model so far
             if knn_acc > best_knn_acc:
                 best_knn_acc = knn_acc
                 torch.save({'epoch': epoch,

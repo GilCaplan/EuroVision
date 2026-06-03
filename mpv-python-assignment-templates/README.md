@@ -1,91 +1,102 @@
-# MPV python assignment templates
-## Using this repo
-The recommended way of using the templates is as follows.
+# EuroVision — Computer Vision Methods (MPV)
 
-First, you clone the repository:
-```bash
-git clone 
-```
+Coursework for **BE4M33MPV — Computer Vision Methods** (CTU FEE), taken as part of the
+EuroTeQ course exchange. The course builds modern computer vision from the ground up:
+local features and correspondences, geometric verification (RANSAC, homographies),
+image indexing and retrieval / Structure-from-Motion, deep CNNs for classification and
+image colorization, and classical/correlation-based **object tracking**.
 
-Then, you create a new branch for your solutions:
-```bash
-cd mpv-python-assignment-templates
-git checkout -b solutions
-```
+Author: **Gil Caplan**. Final course grade: **B** (assessor: Prof. J. Matas), 6 ECTS.
+See `assignment_8_9_tracking_template/Study_Results_Caplan_Gil.pdf` for the transcript.
 
-After that, you can work on your solutions, commiting as necessary.
+> A live, in-browser port of the tracking assignment (draw a box, watch a self-implemented
+> KCF correlation-filter tracker follow the object across real frames) is published as part
+> of my portfolio. It re-implements the same algorithm found in `kcf.py` in vanilla JS.
 
-In order to update the template, commit all your work and execute:
-```bash
-# download the new template version:
-git checkout master
-git pull
-# and update your solutions branch:
-git checkout solutions
-git merge master
-```
+---
 
-You can create conda environment with all required packages via the following for CPU:
+## Stack
+
+`PyTorch 2.8` · `torchvision 0.23` · `kornia 0.8` · `OpenCV` · `NumPy` / `SciPy` ·
+`matplotlib` · `TensorBoard`. Python 3.13.
 
 ```bash
-conda create --name mpv-assignments python=3.13
-conda activate mpv-assignments
-# CPU-only wheels (adjust if a different wheel tag is required for your platform)
-pip3 install torch==2.8.0 torchvision==0.23.0
-pip3 install kornia==0.8.2 tqdm notebook matplotlib opencv-contrib-python==4.13.0.92 seaborn tensorboard tensorboardX ipywidgets widgetsnbextension
-pip3 install kornia_moons --no-deps
+pip install -r requirements.txt
 ```
 
-And following for GPU. You may need to change the cuda version to the actually installed one.
-For the GPU setup, if you have CUDA-capable GPU (if needed - change CUDA version in command). To find out your CUDA version, run `nvidia-smi`. You will see something like:
+---
 
-```
-Mon Feb 20 16:49:46 2023       
-+-----------------------------------------------------------------------------+
-| NVIDIA-SMI 460.39       Driver Version: 460.39       CUDA Version: 11.2     |
-|-------------------------------+----------------------+----------------------+
-| GPU  Name        Persistence-M| Bus-Id        Disp.A | Volatile Uncorr. ECC |
-| Fan  Temp  Perf  Pwr:Usage/Cap|         Memory-Usage | GPU-Util  Compute M. |
-|                               |                      |               MIG M. |
-|===============================+======================+======================|
-|   0  GeForce GTX 108...  On   | 00000000:01:00.0 Off |                  N/A |
-| 25%   44C    P8    18W / 250W |      1MiB / 11178MiB |      0%      Default |
-|                               |                      |                  N/A |
-+-------------------------------+----------------------+----------------------+
-|   1  GeForce GTX 108...  On   | 00000000:06:00.0 Off |                  N/A |
-|ERR!   54C    P0   ERR! / 250W |      1MiB / 11178MiB |     75%      Default |
-|                               |                      |                  N/A |
-+-------------------------------+----------------------+----------------------+
-                                                                               
-+-----------------------------------------------------------------------------+
-| Processes:                                                                  |
-|  GPU   GI   CI        PID   Type   Process name                  GPU Memory |
-|        ID   ID                                                   Usage      |
-|=============================================================================|
-|  No running processes found                                                 |
-+-----------------------------------------------------------------------------+
-```
-In the example above, the CUDA version is 11.2, so you should use `–extra-index-url https://download.pytorch.org/whl/cu128`
+## Assignments
 
+### `assignment_0_3_correspondences_template/` — Local features & correspondences
+Image filtering, the **Harris** corner detector, scale-space blob detection, local
+descriptors, nearest-neighbour matching, and geometric verification with **RANSAC**
+(homography estimation, `ransac.py`). Wide-baseline stereo demo. Notebooks include the
+worked results inline.
 
+### `assignment_4_5_indexing_template/` — Image indexing
+Bag-of-words / inverted-file style indexing of local descriptors for large-scale search
+(`indexing` utilities).
 
-```bash
-conda create --name mpv-assignments-gpu python=3.13
-conda activate mpv-assignments-gpu
-# Change the CUDA wheel tag to match your installed CUDA version (e.g. cu128)
-pip3 install torch==2.8.0 torchvision==0.23.0 --extra-index-url https://download.pytorch.org/whl/cu128
-pip3 install kornia==0.8.2 tqdm notebook matplotlib opencv-contrib-python==4.13.0.92 seaborn tensorboard tensorboardX ipywidgets widgetsnbextension
-pip3 install kornia_moons --no-deps
-```
+### `assignment_7_8_retrieval_template/` — Retrieval & Structure-from-Motion
+Descriptor-based image **retrieval** (`retrieval.py`) feeding a Structure-from-Motion
+pipeline. (The SfM scratch work lives in the untracked `sfm_lab/`; the dataset is not
+committed.)
 
-For Apple Silicon devices (M1 and so on, family) use:
+### `assignment_6_7_cnn_template/` — CNN training + colorization
+- **`cnn_training.py`** — an **SE-ResNet**-style classifier (`SimpleCNN`): a wide 64-ch
+  stem, four stages of residual blocks with **Squeeze-and-Excitation** channel attention
+  (channels 64→128→256→512), BatchNorm, Dropout, Kaiming init. Trained on the
+  **Imagenette-160** subset of ImageNet (10 classes: tench, English springer, cassette
+  player, chainsaw, church, French horn, garbage truck, gas pump, golf ball, parachute).
+  Includes an LR-range-finder (`lr_find`), gradient clipping, and a OneCycle schedule with
+  TensorBoard logging.
+- **`colorization.py`** — image **colorization** with a U-Net decoder built on a frozen
+  pretrained **VGG13-BN** encoder (`UnetFromPretrained`), trained with a perceptual
+  **content loss** (AlexNet features). Antialiased rescaling via kornia.
 
-```bash
-conda create --name mpv-assignments python=3.13
-conda activate mpv-assignments
-pip3 install torch==2.8.0 torchvision==0.23.0
-pip3 install kornia==0.8.2 tqdm notebook matplotlib opencv-contrib-python==4.13.0.92 seaborn tensorboard tensorboardX ipywidgets widgetsnbextension
-pip3 install kornia_moons --no-deps
-```
+**Results** (`results.html`, exported training notebook). Best classification run
+(AdamW + OneCycle, 20 epochs on Apple-Silicon MPS):
 
-**Keep in mind that the assignments and the assignment templates will be updated during the semester.  Always pull the current template version before starting to work on an assignment!**
+| Run | Epochs | Best val accuracy |
+|-----|-------:|------------------:|
+| AdamW, no scheduler | 10 | 67.5% |
+| AdamW + OneCycle    | 20 | **79.5%** |
+
+Validation accuracy climbed steadily: ep0 29% → ep5 50% → ep10 70% → ep15 78% → ep19 79.5%.
+The dataset (`imagenette2-160/`) and TensorBoard `runs/` are intentionally **not** committed
+(see `.gitignore`); they are regenerable / downloadable.
+
+### `assignment_8_9_tracking_template/` — Object tracking (KCF & KLT)
+Two trackers implemented and studied on a 284-frame "leaflet" sequence (`data/`, not
+committed):
+
+- **`klt.py` — Lucas–Kanade / KLT** sparse point tracker. Harris keypoints on the first
+  frame are tracked frame-to-frame by iteratively solving the 2×2 structure-tensor system
+  (`klt_compute_updates`, Cramer's rule), with sub-pixel patch extraction via kornia affine
+  warps. Tracked correspondences between the first and last frames feed **RANSAC homography**
+  estimation to localize the planar object (`compute_and_show_homography`). Params in
+  `klt_params.py` (window 10, 20 iters, σ_d = 1.3).
+- **`kcf.py` — Kernelized Correlation Filter** tracker. Trains a discriminative filter in
+  the Fourier domain on a single bounding box: a Gaussian target response, an RBF (or linear)
+  **kernel correlation**, a cosine window to suppress FFT boundary effects, and on-line
+  template adaptation (`gamma = 0.075`). Detection finds the response peak each frame and
+  shifts the box. Params in `kcf_params.py`.
+
+`Study_Results_Caplan_Gil.pdf` / `result.pdf` document the tracking study and outcomes.
+`tracked_points.pt` holds the KLT first/last-frame correspondences used for the homography.
+
+### `assignment_11_dml_template/`, `assignment_12_ssl_template/`
+Deep **metric learning** (`dml.py`) and **self-supervised learning** (`ssl.py`) mini-assignments.
+
+### `wbs_tournament_template/`
+Wide-baseline-stereo descriptor **tournament** pipeline — training and evaluating a custom
+local descriptor (`train_descriptor.py`, `wbs.py`, `plot_training.py`).
+
+---
+
+## Notes
+- Large data is excluded from version control: Imagenette dataset, tracking image sequences,
+  TensorBoard logs, notebook image-export folders, virtualenvs, and zips. See `.gitignore`.
+- This started from the official MPV assignment **templates**; the implementations in the
+  `YOUR_IMPLEMENTATION` blocks and the study results are my own work.

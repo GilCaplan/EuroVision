@@ -63,7 +63,7 @@ class CUBtriplet(data.Dataset):
         temp_loader = torch.utils.data.DataLoader(CUB((self.img, self.labels), transform=self.transform),
                                                   batch_size=batch_size, shuffle=False)
         des, labels = extract_images(model, temp_loader)
-        # mine hard negatives and store them in "self.hardneg" - your code
+        # mine hard negatives and store them in "self.hardneg" 
         sim = des @ des.t()  # (N, N) cosine similarities (des is L2-normalised)
         labels_arr = labels.cpu()
         for i in range(len(labels_arr)):

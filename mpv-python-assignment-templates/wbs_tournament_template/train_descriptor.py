@@ -21,30 +21,31 @@ import torch.nn.functional as F
 
 # ── Hyperparameters ───────────────────────────────────────────────────────────
 
-N_EPOCHS      = 200
+N_EPOCHS      = 120
 BATCH_SIZE    = 512
-PAIRS_PER_IMG = 100
+PAIRS_PER_IMG = 80
 LR            = 1e-3
 MARGIN        = 1.0
 CKPT_EVERY    = 5
+PATIENCE      = 15
+MIN_IMPROVE   = 5e-5
+RESUME        = False
 
 
 # ── Model — must match PatchDesc in wbs.py exactly ───────────────────────────
 
 class PatchDesc(nn.Module):
-    """HardNet-style 7-layer descriptor (~1.33M params).
+    """Fast 4-layer descriptor — CPU-friendly (~1.1M params).
+    Must match PatchDesc in wbs.py exactly.
     Input: (N,1,32,32) → Output: (N,128) L2-normed."""
     def __init__(self, dim=128):
         super().__init__()
         self.features = nn.Sequential(
-            nn.Conv2d(1,   32,  3, padding=1, bias=False), nn.BatchNorm2d(32,  affine=False), nn.ReLU(),  # 32×32
-            nn.Conv2d(32,  32,  3, padding=1, bias=False), nn.BatchNorm2d(32,  affine=False), nn.ReLU(),  # 32×32
-            nn.Conv2d(32,  64,  3, stride=2, padding=1, bias=False), nn.BatchNorm2d(64,  affine=False), nn.ReLU(),  # 16×16
-            nn.Conv2d(64,  64,  3, padding=1, bias=False), nn.BatchNorm2d(64,  affine=False), nn.ReLU(),  # 16×16
-            nn.Conv2d(64,  128, 3, stride=2, padding=1, bias=False), nn.BatchNorm2d(128, affine=False), nn.ReLU(),  # 8×8
-            nn.Conv2d(128, 128, 3, padding=1, bias=False), nn.BatchNorm2d(128, affine=False), nn.ReLU(),  # 8×8
-            nn.Dropout(0.3),
-            nn.Conv2d(128, dim, 8, bias=False),                                                           # 1×1
+            nn.Conv2d(1,   32,  3, stride=2, padding=1, bias=False), nn.BatchNorm2d(32,  affine=False), nn.ReLU(),  # 16×16
+            nn.Conv2d(32,  64,  3, stride=2, padding=1, bias=False), nn.BatchNorm2d(64,  affine=False), nn.ReLU(),  # 8×8
+            nn.Conv2d(64,  128, 3,           padding=1, bias=False), nn.BatchNorm2d(128, affine=False), nn.ReLU(),  # 8×8
+            nn.Dropout(0.1),
+            nn.Conv2d(128, dim, 8, bias=False),                                                                      # 1×1
         )
 
     def forward(self, x):
@@ -116,15 +117,7 @@ def generate_pairs(img, n_pairs=100, ps=32):
     if h < 2*margin + 8 or w < 2*margin + 8:
         return None, None
 
-    # Sample difficulty — biased towards harder end to learn WBS-relevant invariance
-    # 20% easy (0.06-0.20), 40% medium (0.20-0.38), 40% hard (0.38-0.55)
-    r = random.random()
-    if r < 0.20:
-        diff = float(np.random.uniform(0.06, 0.20))
-    elif r < 0.60:
-        diff = float(np.random.uniform(0.20, 0.38))
-    else:
-        diff = float(np.random.uniform(0.38, 0.55))
+    diff = float(np.random.uniform(0.06, 0.30))
 
     src = np.array([[0,0],[w-1,0],[w-1,h-1],[0,h-1]], dtype=np.float32)
     nz  = ((np.random.rand(4,2).astype(np.float32) - 0.5) * 2 * diff
@@ -242,6 +235,13 @@ if __name__ == '__main__':
     n_params = sum(p.numel() for p in model.parameters())
     print(f'Params: {n_params:,}', flush=True)
 
+    BEST_SAVE = os.path.join(HERE, 'weights_best.pth')
+    if RESUME and os.path.exists(BEST_SAVE):
+        model.load_state_dict(torch.load(BEST_SAVE, map_location=device))
+        print(f'Resumed from weights_best.pth', flush=True)
+    elif RESUME:
+        print(f'No checkpoint found — training from scratch', flush=True)
+
     # CPU speed check — server runs on CPU only
     test_patches = torch.rand(1800, 1, 32, 32)
     model_cpu    = PatchDesc(dim=128).eval()
@@ -264,10 +264,24 @@ if __name__ == '__main__':
     LATEST_SAVE = os.path.join(HERE, 'weights.pth')
     BEST_SAVE   = os.path.join(HERE, 'weights_best.pth')
     CKPT_SAVE   = os.path.join(HERE, 'weights_ckpt.pth')
+    LOG_FILE    = os.path.join(HERE, 'train_log_v2.txt')
 
     best_loss   = float('inf')
     best_epoch  = -1
+    no_improve  = 0
     train_start = time.time()
+
+    def log(msg):
+        print(msg, flush=True)
+        with open(LOG_FILE, 'a') as f:
+            f.write(msg + '\n')
+
+    import datetime
+    resumed_str = 'resumed' if (RESUME and os.path.exists(BEST_SAVE)) else 'scratch'
+    run_header = (f'\n# ── RUN {datetime.datetime.now().strftime("%Y-%m-%d %H:%M")} ──'
+                  f'  device={device}  params={n_params:,}  ({resumed_str})\n')
+    with open(LOG_FILE, 'a') as f:
+        f.write(run_header)
 
     for epoch in range(1, N_EPOCHS + 1):
         model.train()
@@ -281,19 +295,26 @@ if __name__ == '__main__':
 
         torch.save(model.state_dict(), LATEST_SAVE)
 
-        print(f'Epoch {epoch:3d}/{N_EPOCHS}  loss={avg_loss:.4f}  steps={n_steps}'
-              f'  lr={scheduler.get_last_lr()[0]:.2e}  {elapsed:.0f}s'
-              f'  [total {h_}h{m_:02d}m]', flush=True)
+        log(f'Epoch {epoch:3d}/{N_EPOCHS}  loss={avg_loss:.4f}  steps={n_steps}'
+            f'  lr={scheduler.get_last_lr()[0]:.2e}  {elapsed:.0f}s'
+            f'  [total {h_}h{m_:02d}m]')
 
         if epoch % CKPT_EVERY == 0:
             torch.save(model.state_dict(), CKPT_SAVE)
-            print(f'  [ckpt] saved weights_ckpt.pth', flush=True)
+            log(f'  [ckpt] saved weights_ckpt.pth')
 
-        if n_steps > 0 and avg_loss < best_loss:
+        if n_steps > 0 and avg_loss < best_loss - MIN_IMPROVE:
             best_loss  = avg_loss
             best_epoch = epoch
+            no_improve = 0
             torch.save(model.state_dict(), BEST_SAVE)
-            print(f'  [best] loss={best_loss:.4f}  saved weights_best.pth', flush=True)
+            log(f'  [best] loss={best_loss:.4f}  saved weights_best.pth')
+        else:
+            no_improve += 1
+            log(f'  [no improve {no_improve}/{PATIENCE}]')
+            if no_improve >= PATIENCE:
+                log(f'\nEarly stop at epoch {epoch}.')
+                break
 
-    print(f'\nDone in {(time.time()-train_start)/60:.1f} min. '
-          f'Best loss={best_loss:.4f} at epoch {best_epoch}', flush=True)
+    log(f'\nDone in {(time.time()-train_start)/60:.1f} min. '
+        f'Best loss={best_loss:.4f} at epoch {best_epoch}')

@@ -2,13 +2,14 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
-import kornia as K
-import typing
 from typing import Tuple, List, Dict
 from PIL import Image
 import os
 import copy
-from tqdm import tqdm_notebook as tqdm
+try:
+    from tqdm.auto import tqdm
+except ImportError:
+    from tqdm import tqdm
 from time import time
 
 

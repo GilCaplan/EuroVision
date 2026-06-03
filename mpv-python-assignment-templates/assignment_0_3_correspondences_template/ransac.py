@@ -10,8 +10,6 @@ def hdist(H: torch.Tensor, pts_matches: torch.Tensor):
     
     Return:
         torch.Tensor: per-correspondence Eucledian squared error
-
-
     Shape:
         - Input :math:`(3, 3)`, :math:`(B, 4)`
         - Output: :math:`(B, 1)`

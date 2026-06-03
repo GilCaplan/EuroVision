@@ -11,19 +11,17 @@ import cv2
 # ── CNN descriptor model (HardNet-style) ─────────────────────────────────────
 
 class PatchDesc(nn.Module):
-    """HardNet-style 7-layer descriptor (~1.33M params).
+    """Fast 4-layer descriptor — CPU-friendly (~1.1M params).
+    Strides early to shrink spatial maps quickly.
     Input: (N,1,32,32) → Output: (N,128) L2-normed."""
     def __init__(self, dim=128):
         super().__init__()
         self.features = nn.Sequential(
-            nn.Conv2d(1,   32,  3, padding=1, bias=False), nn.BatchNorm2d(32,  affine=False), nn.ReLU(),  # 32×32
-            nn.Conv2d(32,  32,  3, padding=1, bias=False), nn.BatchNorm2d(32,  affine=False), nn.ReLU(),  # 32×32
-            nn.Conv2d(32,  64,  3, stride=2, padding=1, bias=False), nn.BatchNorm2d(64,  affine=False), nn.ReLU(),  # 16×16
-            nn.Conv2d(64,  64,  3, padding=1, bias=False), nn.BatchNorm2d(64,  affine=False), nn.ReLU(),  # 16×16
-            nn.Conv2d(64,  128, 3, stride=2, padding=1, bias=False), nn.BatchNorm2d(128, affine=False), nn.ReLU(),  # 8×8
-            nn.Conv2d(128, 128, 3, padding=1, bias=False), nn.BatchNorm2d(128, affine=False), nn.ReLU(),  # 8×8
-            nn.Dropout(0.3),
-            nn.Conv2d(128, dim, 8, bias=False),                                                           # 1×1
+            nn.Conv2d(1,   32,  3, stride=2, padding=1, bias=False), nn.BatchNorm2d(32,  affine=False), nn.ReLU(),  # 16×16
+            nn.Conv2d(32,  64,  3, stride=2, padding=1, bias=False), nn.BatchNorm2d(64,  affine=False), nn.ReLU(),  # 8×8
+            nn.Conv2d(64,  128, 3,           padding=1, bias=False), nn.BatchNorm2d(128, affine=False), nn.ReLU(),  # 8×8
+            nn.Dropout(0.1),
+            nn.Conv2d(128, dim, 8, bias=False),                                                                      # 1×1
         )
     def forward(self, x):
         return F.normalize(self.features(x).squeeze(-1).squeeze(-1), p=2, dim=1)
@@ -39,7 +37,7 @@ def _best_device():
 
 def _load_desc_model():
     """Load CNN descriptor from weights.pth onto best available device."""
-    weights = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'weights.pth')
+    weights = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'weights_best.pth')
     if not os.path.exists(weights):
         return None, None
     dev   = _best_device()
@@ -559,6 +557,51 @@ def _guided_match(A1, A2, dist_matrix, H, th_px, desc_th=0.60):
     return torch.cat([centers1[i1s], centers2[i2s]], dim=1)
 
 
+# ── Dense grid fallback ───────────────────────────────────────────────────────
+
+def _dense_grid_pts(img, stride=32, patch_scale=6.0, PS=32):
+    """Sample keypoints on a regular grid and return affine matrices + indices.
+    Used as fallback when detector-based matching finds too few inliers.
+    stride: grid spacing in pixels.
+    """
+    b, c, h, w = img.shape
+    sigma = stride / patch_scale
+    ys = torch.arange(stride, h - stride, stride, dtype=img.dtype, device=img.device)
+    xs = torch.arange(stride, w - stride, stride, dtype=img.dtype, device=img.device)
+    gy, gx = torch.meshgrid(ys, xs, indexing='ij')
+    N = gy.numel()
+    A = torch.eye(3, dtype=img.dtype, device=img.device).unsqueeze(0).repeat(N, 1, 1)
+    A[:, 0, 0] = sigma; A[:, 1, 1] = sigma
+    A[:, 0, 2] = gx.reshape(-1)
+    A[:, 1, 2] = gy.reshape(-1)
+    idx = torch.zeros(N, dtype=torch.long, device=img.device)
+    return A, idx
+
+
+def _dense_match(img1, img2, th_px):
+    """Grid-based dense matching fallback. Returns pts (M,4) or None."""
+    A1, i1 = _dense_grid_pts(img1)
+    A2, i2 = _dense_grid_pts(img2)
+    if A1.shape[0] < 4 or A2.shape[0] < 4:
+        return None, None
+
+    # Orientation
+    oris1, valid1 = _all_orientations(_extract_patches(img1, A1, i1, 19, 5.0))
+    oris2, valid2 = _all_orientations(_extract_patches(img2, A2, i2, 19, 5.0))
+    A1e, i1e = _expand_by_orientation(A1, i1, oris1, valid1)
+    A2e, i2e = _expand_by_orientation(A2, i2, oris2, valid2)
+
+    d1 = _cnn_describe(_extract_patches(img1, A1e, i1e, 32, 10.0))
+    d2 = _cnn_describe(_extract_patches(img2, A2e, i2e, 32, 10.0))
+
+    idxs, scores, _ = _match_smnn(d1, d2, th=0.85)
+    if idxs.shape[0] < 4:
+        return None, None
+
+    pts = torch.cat([A1e[idxs[:,0],:2,2], A2e[idxs[:,1],:2,2]], dim=1)
+    return pts, scores
+
+
 # ── Photometric LK refinement (Inverse Compositional) ────────────────────────
 # NOTE: removed — IC-LK breaks for wide-baseline stereo because occlusions and
 # illumination differences violate the brightness-constancy assumption, causing
@@ -634,6 +677,15 @@ def matchImages(timg1: torch.Tensor, timg2: torch.Tensor) -> torch.Tensor:
                 pts_all = torch.cat([pts_inl, pts_g], 0)
                 if pts_all.shape[0] >= 4:
                     H, inl = _ransac(pts_all, th=th_px, conf=0.9999, max_iter=5000)
+
+        # ── Dense grid fallback (only when detector matching completely fails) ──
+        if int(inl.sum()) < 4:
+            pts_d, scores_d = _dense_match(timg1, timg2, th_px)
+            if pts_d is not None:
+                H_d, inl_d = _ransac(pts_d, th=th_px, conf=0.9999,
+                                     max_iter=8000, scores=scores_d)
+                if int(inl_d.sum()) > int(inl.sum()):
+                    H, inl = H_d, inl_d
 
         # ── Undo image rescaling ─────────────────────────────────────────────
         if scale1 != 1.0 or scale2 != 1.0:

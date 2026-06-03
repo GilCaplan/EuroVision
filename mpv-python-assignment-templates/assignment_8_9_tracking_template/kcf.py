@@ -31,8 +31,8 @@ def kcf_detect(alphaf: np.array, # tracker filter
                z: np.array, # next image
                pars: SimpleNamespace):
 
-    k = kernel_correlation(x, z, pars);
-    responses = ifft2(alphaf * fft2(k));
+    k = kernel_correlation(x, z, pars)
+    responses = ifft2(alphaf * fft2(k))
     # return the response, remove imag components which 
     # are of order 1e-16 and are there only due to numerical 
     # imprecision: 
@@ -44,12 +44,12 @@ def kernel_correlation(x1: np.array,
 
     c = ifft2( ( fft2(x1).conj() * fft2(x2) ).sum(axis=2) )
     c = c.real 
-    d = (x1**2).sum() + (x2**2).sum() - 2 * c;
+    d = (x1**2).sum() + (x2**2).sum() - 2 * c
 
     if pars.kernel_type == 'rbf': 
-        k = np.exp( (-1 / pars.rbf_sigma**2) * d / d.size);
+        k = np.exp( (-1 / pars.rbf_sigma**2) * d / d.size)
     elif pars.kernel_type == 'linear': 
-        k = c;
+        k = c
     else: 
         raise Exception('Unknown kernel type: {}'.format(pars.kernel_type))   
 

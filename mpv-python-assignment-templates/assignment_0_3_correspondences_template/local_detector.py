@@ -179,7 +179,7 @@ def create_scalespace(x: torch.Tensor, n_levels: int, sigma_step: float):
 
     # level 0 is the original image (sigma=1.0 is the scale label, not a blur applied)
     # levels 1..n grow geometrically: sigma_step^i
-    sigmas = [1.0] + [sigma_step ** i for i in range(1, n_levels)]
+    sigmas = [1.0] + [sigma_step * i for i in range(1, n_levels)]
 
     ss[:, :, 0] = x
     for i, sigma in enumerate(sigmas[1:], start=1):
